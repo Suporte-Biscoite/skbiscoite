@@ -252,8 +252,10 @@ export default function Solicitacoes({ api, exibirToast, aoAbrirAjuda }) {
             <div><dt>Família escolhida no formulário</dt><dd>{aberta.familia_campo || '—'}</dd></div>
             <div><dt>Código da família</dt><dd>{podeEditar ? <input className="b-input sol-faixa" inputMode="numeric" value={faixa} maxLength={4} onChange={(e) => setFaixa(e.target.value.replace(/\D/g, ''))} aria-label="Faixa de código" /> : aberta.prefixo_codigo || '—'}</dd></div>
             <div><dt>Tipo de identificação</dt><dd>{aberta.tipo_identificacao || '—'}</dd></div>
+            {aberta.tipo_ean && <div><dt>GTIN pedido</dt><dd>{aberta.tipo_ean}{/13/.test(aberta.tipo_ean) ? (aberta.gtins?.length ? ` — ${aberta.gtins.map((g) => (g.gtin ? `${g.codigo}: ${g.gtin}` : `${g.codigo}: ${g.estado === 'incerto' ? 'incerto, confira no CNP' : 'pendente'}`)).join(' · ')}` : ' — será criado depois dos códigos') : ' — ainda manual (só GTIN-13 é automático)'}</dd></div>}
             <div><dt>Tipo do pedido</dt><dd>{alteracao ? 'Alteração (não cria código)' : aberta.rota === 'importar' ? 'Produto já existe: usar "Importar do Omie"' : 'Produto novo (cria código)'}</dd></div>
           </dl>
+          {aberta.gtin_erro && <div className="cad-erro" role="alert"><strong>GTIN:</strong> {aberta.gtin_erro} Os códigos já foram criados; a tarefa só é finalizada depois do GTIN. Veja a tela "GTIN rápido".</div>}
           {aberta.auto_motivo && <div className="sol-motivos" role="note"><strong>Criação automática</strong><ul><li>{aberta.auto_motivo}</li></ul></div>}
           {podeCriar && (aberta.ia_familia?.itens || []).some((x) => x.diverge) && (() => {
             const div = aberta.ia_familia.itens.filter((x) => x.diverge);

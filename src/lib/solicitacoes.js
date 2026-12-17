@@ -127,6 +127,7 @@ export function lerTarefaClickUp(tarefa) {
   const descricao = tarefa.text_content ?? tarefa.description ?? tarefa.markdown_description ?? '';
   const familiaCampo = dropdown('Família de Produto');
   const tipoIdentificacao = dropdown('Tipo de Identificação');
+  const tipoEan = dropdown('Tipo de EAN');
   const familiasPreenchidas = todasPreenchidas('Família de Produto');
   const familiasDivergentes = [...new Set(familiasPreenchidas.map((x) => x.valor))].length > 1 ? familiasPreenchidas : [];
   const statusNome = typeof tarefa.status === 'string' ? tarefa.status : tarefa.status?.status ?? '';
@@ -143,6 +144,7 @@ export function lerTarefaClickUp(tarefa) {
     familiaCampo,
     familiasDivergentes,
     tipoIdentificacao,
+    tipoEan,
     solicitante: solicitante?.username ?? tarefa.creator?.username ?? '',
     atualizadoEm: Number(tarefa.date_updated) || 0,
     ehCadastro: !!familiaCampo && !!tipoIdentificacao, // só o formulário de cadastro preenche os dois

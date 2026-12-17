@@ -22,8 +22,8 @@ const campos = (familia) => [
   { id: 'b', name: 'Tipo de Identificação', type: 'drop_down', value: { name: 'Código' } },
 ];
 const tarefa = (id, name, text, familia = 'SUPRIMENTOS') => ({ id, name, text_content: text, status: { status: 'kauã' }, custom_fields: campos(familia), date_updated: '1' });
-const IDS = ['TESTE-5', 'TESTE-19', 'TESTE-DUP', 'TESTE-OUTRA', 'TESTE-ENC', 'TESTE-COD', 'TESTE-CRIA', 'TESTE-NCM', 'TESTE-NOTA', 'TESTE-AUTO1', 'TESTE-AUTO2', 'TESTE-AUTO3', 'TESTE-AUTO4', 'TESTE-AUTO5', 'TESTE-ALT', 'TESTE-FAM', 'TESTE-REUSO', 'TESTE-NOME', 'TESTE-AUTOREUSO', 'TESTE-AUTOPAREC'];
-const limpar = async () => { await sql`DELETE FROM sync_meta WHERE chave LIKE 'auto_ultima_criacao_teste%'`; await sql`DELETE FROM cadastros WHERE descricao LIKE 'PRODUTO FICTICIO%' OR codigo IN ('7009901', '4009901')`; await sql`DELETE FROM renomeacoes WHERE codigo LIKE '99900%'`; await sql`DELETE FROM omie_produtos WHERE codigo IN ('7009901', '99998', '7009902', '99997', '4009901', '4009902', '9990001', '9990002')`; await sql`DELETE FROM correcoes_cadastro WHERE codigo = '99997'`; await sql`DELETE FROM nomes_ia_cache WHERE resultado->>'nome_original' LIKE 'TESTE NOME SUJO%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'busca_web_teste%'`; await sql`DELETE FROM solicitacoes WHERE clickup_task_id = ANY(${IDS})`; await sql`DELETE FROM clickup_eventos WHERE task_id = ANY(${IDS})`; await sql`DELETE FROM solicitacoes_log WHERE usuario = ${usuario.email}`; };
+const IDS = ['TESTE-5', 'TESTE-19', 'TESTE-DUP', 'TESTE-OUTRA', 'TESTE-ENC', 'TESTE-COD', 'TESTE-CRIA', 'TESTE-NCM', 'TESTE-NOTA', 'TESTE-AUTO1', 'TESTE-AUTO2', 'TESTE-AUTO3', 'TESTE-AUTO4', 'TESTE-AUTO5', 'TESTE-ALT', 'TESTE-FAM', 'TESTE-REUSO', 'TESTE-NOME', 'TESTE-AUTOREUSO', 'TESTE-AUTOPAREC', 'TESTE-GTIN1', 'TESTE-GTIN2', 'TESTE-GTIN3', 'TESTE-GTIN4', 'TESTE-GTIN5', 'TESTE-GTIN6'];
+const limpar = async () => { await sql`DELETE FROM gtins WHERE codigo LIKE '40099%'`; await sql`DELETE FROM cadastros WHERE codigo LIKE '40099%'`; await sql`DELETE FROM omie_produtos WHERE codigo LIKE '40099%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'auto_ultima_criacao_teste%'`; await sql`DELETE FROM cadastros WHERE descricao LIKE 'PRODUTO FICTICIO%' OR codigo IN ('7009901', '4009901')`; await sql`DELETE FROM renomeacoes WHERE codigo LIKE '99900%'`; await sql`DELETE FROM omie_produtos WHERE codigo IN ('7009901', '99998', '7009902', '99997', '4009901', '4009902', '9990001', '9990002')`; await sql`DELETE FROM correcoes_cadastro WHERE codigo = '99997'`; await sql`DELETE FROM nomes_ia_cache WHERE resultado->>'nome_original' LIKE 'TESTE NOME SUJO%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'busca_web_teste%'`; await sql`DELETE FROM solicitacoes WHERE clickup_task_id = ANY(${IDS})`; await sql`DELETE FROM clickup_eventos WHERE task_id = ANY(${IDS})`; await sql`DELETE FROM solicitacoes_log WHERE usuario = ${usuario.email}`; };
 await limpar();
 const ok = (m) => console.log('  ✓', m);
 
@@ -331,6 +331,86 @@ try {
     assert.equal((await detalharSolicitacao(sql, parec.id)).status, 'aguardando_analise'); // parecido: fica para uma pessoa
     await sql`DELETE FROM sync_meta WHERE chave = 'auto_ultima_criacao_teste2'`;
     ok('pedido misto (1 já cadastrado + 1 novo) é tratado pelo robô: reaproveita o código certo e cria só o novo; parecido não é tratado');
+  }
+  console.log('GTIN-13 (GS1 SIMULADA; nenhum GTIN real é criado): produtos novos de pedido com GTIN-13 ganham o GTIN e ele volta no ClickUp');
+  {
+    const { ErroGs1 } = await import('../api/_lib/gs1.js');
+    const { criarGtinsEmMassa, proporGtins } = await import('../api/_lib/gtins.js');
+    process.env.GS1_ATIVO = '1'; process.env.CLICKUP_STATUS_CONCLUIDO = 'finalizado';
+    const comEan = (ean) => [...campos('INTERNO(400)'), ...(ean ? [{ id: 'e', name: 'Tipo de EAN', type: 'drop_down', value: { name: ean } }] : [])];
+    const palavra = { 1: 'ALFA', 2: 'BETA', 3: 'GAMA', 4: 'DELTA', 5: 'EPSILON', 6: 'ZETA' };
+    const pedido = async (id, nome, ean) => { const w = palavra[id.slice(-1)]; const t = tarefa(id, nome, `PRODUTO FICTICIO ${w} UM\nPRODUTO FICTICIO ${w} DOIS`, 'INTERNO(400)'); t.custom_fields = comEan(ean); return receberTarefa(sql, t, { origem: 'teste' }); };
+    const preparar = async (id, cods) => {
+      let d = await detalharSolicitacao(sql, id);
+      await editarItens(sql, usuario, id, { itens: d.itens.map((i) => ({ ...i, ncm: '19059090', entra_na_loja: false })) });
+      d = await aprovarECriar(sql, usuario, id, SEM_PROCESSAR);
+      const cs = await sql`SELECT id FROM cadastros WHERE lote_id = ${d.lote_id}::uuid ORDER BY id`;
+      for (const [k, c] of cs.entries()) await sql`UPDATE cadastros SET codigo = ${cods[k]}, omie_status = 'ok', nexaas_status = 'ok' WHERE id = ${c.id}`;
+    };
+    const comentarios = [], status = [];
+    const opc = (criar, extra = {}) => ({ ...SEM_PROCESSAR, enviarComentario: async () => ({ enviado: true }), atualizarStatus: async (t, st) => status.push(st), gtinOpcoes: { criar, enviar: async (_s, _i, texto) => { comentarios.push(texto); return { enviado: true }; }, ...extra } });
+    let n = 0; const criaOk = async ({ sku }) => { n++; return { gtin: `790873910${String(n).padStart(4, '0')}`, status: 'INACTIVE', avisos: ['falta imagem'] }; };
+
+    // 1) tudo certo: um GTIN por produto, um comentário, tarefa finalizada
+    const p1 = await pedido('TESTE-GTIN1', 'Pedido com GTIN-13', 'GTIN-13');
+    assert.equal((await detalharSolicitacao(sql, p1.id)).tipo_ean, 'GTIN-13');
+    await preparar(p1.id, ['4009911', '4009912']);
+    s = await avancar(sql, usuario, p1.id, opc(criaOk));
+    assert.equal(n, 2); assert.equal(comentarios.length, 1); assert.match(comentarios[0], /4009911/); assert.match(comentarios[0], /GTIN-13 gerado/);
+    assert.equal(s.status, 'concluida'); assert.deepEqual(status, ['finalizado']);
+    s = await avancar(sql, usuario, p1.id, opc(criaOk)); // repetir nunca duplica
+    assert.equal(n, 2); assert.equal(comentarios.length, 1);
+    assert.equal((await sql`SELECT count(*)::int AS q FROM gtins WHERE codigo IN ('4009911','4009912')`)[0].q, 2);
+    ok('GTIN-13: cada produto novo ganha um GTIN inativo, o comentário sai uma vez e a tarefa só então é finalizada; repetir não duplica');
+
+    // 2) a GS1 falha em um produto: os códigos já saíram, a tarefa NÃO é finalizada, e ao repetir só o que falhou é criado
+    status.length = 0; comentarios.length = 0; n = 0;
+    const p2 = await pedido('TESTE-GTIN2', 'Pedido GTIN falha', 'GTIN-13');
+    await preparar(p2.id, ['4009913', '4009914']);
+    let falhar = true; const criaInstavel = async (d) => { if (d.sku === '4009914' && falhar) throw new ErroGs1('A GS1 recusou o cadastro (HTTP 422): teste', { status: 422 }); return criaOk(d); };
+    s = await avancar(sql, usuario, p2.id, opc(criaInstavel));
+    assert.ok(s.gtin_erro && /4009914/.test(s.gtin_erro)); assert.equal(s.status, 'processando'); assert.equal(status.length, 0); assert.equal(comentarios.length, 0); assert.ok(s.comentado_em); // códigos comentados
+    falhar = false;
+    s = await avancar(sql, usuario, p2.id, opc(criaInstavel));
+    assert.equal(n, 2); // 4009913 criado 1x na primeira rodada + 4009914 na segunda
+    assert.equal(s.status, 'concluida'); assert.equal(comentarios.length, 1); assert.deepEqual(status, ['finalizado']); assert.equal(s.gtin_erro, null);
+    ok('GTIN: falha da GS1 não atrasa os códigos nem finaliza a tarefa; ao repetir cria só o que falhou');
+
+    // 3) resposta perdida (incerto): não tenta de novo sozinho
+    status.length = 0; comentarios.length = 0;
+    const p3 = await pedido('TESTE-GTIN3', 'Pedido GTIN incerto', 'GTIN-13');
+    await preparar(p3.id, ['4009915', '4009916']);
+    let tentou = 0; const criaIncerta = async (d) => { if (d.sku === '4009915') { tentou++; throw new ErroGs1('Sem resposta da GS1.', { incerto: true }); } return criaOk(d); };
+    await avancar(sql, usuario, p3.id, opc(criaIncerta)); s = await avancar(sql, usuario, p3.id, opc(criaIncerta));
+    assert.equal(tentou, 1); assert.equal((await sql`SELECT estado FROM gtins WHERE codigo = '4009915'`)[0].estado, 'incerto'); assert.equal(s.status, 'processando');
+    ok('GTIN: se a GS1 não responde, o estado fica "incerto" e o sistema não cria de novo sozinho (evita GTIN duplicado)');
+
+    // 4) sem GTIN pedido, GTIN-14 ou solicitação de teste com a GS1 de verdade: nada é criado
+    status.length = 0; let chamou = 0; const conta = async (d) => { chamou++; return criaOk(d); };
+    const p4 = await pedido('TESTE-GTIN4', 'Pedido sem GTIN', null); await preparar(p4.id, ['4009917', '4009918']);
+    s = await avancar(sql, usuario, p4.id, opc(conta)); assert.equal(chamou, 0); assert.equal(s.status, 'concluida');
+    const p5 = await pedido('TESTE-GTIN5', 'Pedido GTIN-14', 'GTIN-14 (DUN)'); await preparar(p5.id, ['4009919', '4009920']);
+    s = await avancar(sql, usuario, p5.id, opc(conta)); assert.equal(chamou, 0); assert.equal(s.status, 'concluida');
+    ok('pedido sem GTIN ou com GTIN-14 não cria GTIN (GTIN-14 continua manual) e conclui normalmente');
+    const { processarGtinsDaSolicitacao } = await import('../api/_lib/gtins.js');
+    assert.deepEqual(await processarGtinsDaSolicitacao(sql, p1.id), { aplica: false, completo: true }); // concluída: não mexe
+    const p6 = await pedido('TESTE-GTIN6', 'Pedido GTIN teste', 'GTIN-13'); await preparar(p6.id, ['4009921', '4009922']);
+    await sql`UPDATE solicitacoes SET status = 'processando' WHERE id = ${p6.id}`;
+    assert.deepEqual(await processarGtinsDaSolicitacao(sql, p6.id), { aplica: false, completo: true }); // origem teste + GS1 de verdade: nunca
+    ok('solicitação de teste nunca cria GTIN na GS1 de verdade');
+
+    // 5) tela rápida: prévia só lê; criar em massa pula quem já tem e recusa código fora do catálogo
+    await sql`INSERT INTO omie_produtos (codigo, descricao, descricao_norm, codigo_produto, inativo) VALUES ('4009911', 'PRODUTO FICTICIO ALFA UM', 'PRODUTO FICTICIO ALFA UM', 3, false), ('4009930', 'PRODUTO FICTICIO MASSA UM', 'PRODUTO FICTICIO MASSA UM', 1, false), ('4009931', 'PRODUTO FICTICIO MASSA DOIS', 'PRODUTO FICTICIO MASSA DOIS', 2, false)`;
+    const prev = await proporGtins(sql, '4009930\n4009931; NOME OUTRO\n4009911\n123456789');
+    assert.deepEqual(prev.linhas.map((l) => l.estado), ['pronta', 'pronta', 'ja_tem', 'invalida']); assert.equal(prev.linhas[1].descricao, 'NOME OUTRO');
+    assert.equal((await sql`SELECT count(*)::int AS q FROM gtins WHERE codigo IN ('4009930','4009931')`)[0].q, 0);
+    n = 0; const massa = await criarGtinsEmMassa(sql, usuario, [{ codigo: '4009930' }, { codigo: '4009931', nome: 'NOME OUTRO' }, { codigo: '4009911' }, { codigo: '0000000' }], { criar: criaOk, esperaMs: 0 });
+    assert.deepEqual(massa.map((r) => r.estado), ['criado', 'criado', 'criado', 'erro']); assert.equal(massa[2].jaExistia, true); assert.equal(n, 2);
+    assert.equal((await sql`SELECT descricao FROM gtins WHERE codigo = '4009931'`)[0].descricao, 'NOME OUTRO');
+    ok('GTIN rápido: prévia não cria nada; em massa cria só os novos, pula quem já tem e recusa código que não está no catálogo');
+    delete process.env.GS1_ATIVO;
+    await assert.rejects(() => criarGtinsEmMassa(sql, usuario, [{ codigo: '4009930' }], { criar: criaOk }), /desligada/);
+    ok('GTIN: sem GS1_ATIVO nada é criado');
   }
   console.log('Corrigir cadastro antigo (Omie SIMULADO; nada real é alterado)');
   {
