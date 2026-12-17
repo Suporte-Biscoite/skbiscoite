@@ -6,6 +6,7 @@ import { garantirEsquema } from './_lib/schema.js';
 import { clickupConfigurado } from './_lib/clickup.js';
 import { conferirLista } from './_lib/solicitacoes.js';
 import { processarFilaAutomatica } from './_lib/automatico.js';
+import { garantirCatalogo } from './_lib/catalogo.js';
 
 export default async function handler(req, res) {
   const segredo = process.env.CRON_SECRET;
@@ -15,6 +16,7 @@ export default async function handler(req, res) {
   if (!clickupConfigurado()) return res.status(409).json({ error: 'CLICKUP_API_TOKEN não configurado.' });
   try {
     await garantirEsquema();
+    await garantirCatalogo(sql).catch(() => {}); // mantém o espelho do Omie em dia (leitura)
     const lista = await conferirLista(sql);
     const automatico = await processarFilaAutomatica(sql).catch((erro) => ({ erro: String(erro.message).slice(0, 200) }));
     return res.status(200).json({ ...lista, automatico });

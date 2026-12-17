@@ -115,7 +115,7 @@ try {
   assert.ok(s.historico.some((h) => h.acao === 'comentario-nao-enviado')); // teste nunca comenta no ClickUp
   ok('código gerado liga ao item pelo nome; ao completar, conclui e tenta comentar (teste não envia)');
   console.log('Aprovar -> fila -> comentário -> status (sem criar nada de verdade)');
-  const SEM_PROCESSAR = { orcamentoMs: 0 }; // nunca chama Omie/Nexaas nos testes
+  const SEM_PROCESSAR = { orcamentoMs: 0, catalogo: async () => {} }; // nunca chama Omie/Nexaas nos testes
   const cr = await receberTarefa(sql, tarefa('TESTE-CRIA', 'Pedido de cadastro', 'PRODUTO FICTICIO CRIACAO UM', 'SUPRIMENTOS(700)'), { origem: 'teste' });
   s = await detalharSolicitacao(sql, cr.id);
   assert.equal(s.sugestao, 'automatica'); assert.deepEqual(s.motivos, []); assert.equal(s.prefixo_codigo, '700');

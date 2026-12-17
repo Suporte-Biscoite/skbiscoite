@@ -8,6 +8,7 @@ import { sql as sqlPadrao } from './db.js';
 import crypto from 'node:crypto';
 import { criarLote, estadoDoLote, processarLote, registrarJaCadastrados, reprocessar, validarLote } from './cadastros.js';
 import { resolverExistentes } from './existentes.js';
+import { garantirCatalogo } from './catalogo.js';
 import { atualizarStatusTarefa } from './clickup.js';
 import { comentarCodigos, detalharSolicitacao, lerConfig } from './solicitacoes.js';
 import { processarGtinsDaSolicitacao } from './gtins.js';
@@ -45,6 +46,8 @@ export async function aprovarECriar(sql = sqlPadrao, usuario, id, opcoes = {}) {
     entraNaLoja: i.entra_na_loja ?? PREFIXOS_QUE_ENTRAM_NA_LOJA.includes(prefixo), sazonal: false,
   });
   // Antes de criar: o produto já existe no Omie? (leitura). Com o código certo, só o Nexaas é conferido; com o errado, bloqueia.
+  // Espelho do Omie recente (ex.: cadastro antigo inativado agora há pouco não pode mais bloquear o novo). Falha aqui não impede nada.
+  await (opcoes.catalogo ?? garantirCatalogo)(sql).catch(() => {});
   const decisoes = await resolverExistentes(sql, itens, prefixo);
   const bloqueios = decisoes.map((d, k) => (d.tipo === 'bloqueado' ? `${itens[k].descricao}: ${d.motivo}` : null)).filter(Boolean);
   if (bloqueios.length) throw new Error(`Não dá para criar ainda. ${bloqueios.join(' | ')}`);
