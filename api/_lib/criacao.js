@@ -12,6 +12,7 @@ import { garantirCatalogo } from './catalogo.js';
 import { atualizarStatusTarefa } from './clickup.js';
 import { comentarCodigos, detalharSolicitacao, lerConfig } from './solicitacoes.js';
 import { processarGtinsDaSolicitacao } from './gtins.js';
+import { registrarNaPlanilha } from './planilha.js';
 import { obterFamiliaPorPrefixo } from '../../src/lib/familias.js';
 import { normalizarNcm } from '../../src/lib/skus.js';
 import { lerNcmPadrao } from './ncm.js';
@@ -117,6 +118,7 @@ export async function avancar(sql = sqlPadrao, usuario, id, { orcamentoMs = 2000
     if (!atual.comentado_em && !atual.comentario_erro) await comentarCodigos(sql, id, opcoesComentario);
     // GTIN-13 (só se a solicitação pediu e GS1_ATIVO=1): nunca atrasa os códigos; enquanto faltar, a tarefa não é finalizada.
     gtin = await processarGtinsDaSolicitacao(sql, id, gtinOpcoes).catch((erro) => ({ aplica: true, completo: false, erro: String(erro.message).slice(0, 200) }));
+    await registrarNaPlanilha(sql, id, gtinOpcoes.planilha ?? {}).catch(() => {}); // planilha de cadastro: falha não atrasa nada
     if (gtin.completo) await atualizarStatusDaTarefa(sql, id, { atualizarStatus });
   }
   await fecharSeCompleta(sql, id, gtin);

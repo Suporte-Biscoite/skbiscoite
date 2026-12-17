@@ -105,3 +105,34 @@ export async function lerGtin(gtin, { f = fetch } = {}) {
   if (!r.ok) throw new ErroGs1(`Não consegui ler o GTIN na GS1 (HTTP ${r.status}).`, { status: r.status });
   return d.product ?? d;
 }
+
+// ---------- Ativação (PATCH): a GS1 troca o produto inteiro, então reenviamos o padrão + o que faltava ----------
+// Para ativar a GS1 exige: imagem destaque (ela baixa o arquivo da URL e guarda), peso bruto, conteúdo líquido, altura e largura.
+// Peso e conteúdo líquido em KGM; medidas em CMT. A data de lançamento não pode ser anterior a hoje.
+export function montarAtualizacaoGs1({ descricao, sku, medidas = {}, imagem = null, imagensAtuais = [], ativar = false, inicio, padrao = PADRAO_GS1 }) {
+  const corpo = montarProdutoGs1({ descricao, sku, agora: inicio ?? new Date(Date.now() + 86400000), padrao });
+  delete corpo.company;
+  corpo.gtinStatusCode = ativar ? 'ACTIVE' : 'INACTIVE';
+  const kg = (v) => ({ measurementUnitCode: v > 0 ? 'KGM' : null, value: v > 0 ? Number(v) : null });
+  const cm = (v) => ({ measurementUnitCode: v > 0 ? 'CMT' : null, value: v > 0 ? Number(v) : null });
+  corpo.tradeItemWeight = { grossWeight: kg(medidas.pesoBrutoKg), netWeight: kg(medidas.pesoLiquidoKg) };
+  corpo.tradeItemMeasurements = { netContent: kg(medidas.conteudoLiquidoKg) };
+  for (const [chave, v] of [['height', medidas.alturaCm], ['width', medidas.larguraCm], ['depth', medidas.profundidadeCm]]) if (v > 0) corpo.tradeItemMeasurements[chave] = cm(v);
+  corpo.inDevelopmentWithoutGrossWeight = !(medidas.pesoBrutoKg > 0);
+  const arquivos = imagem
+    ? [{ contentDescription: String(descricao).slice(0, 100), fileName: 'produto.jpg', uniformResourceIdentifier: imagem, featuredFile: true, referencedFileTypeCode: 'PRODUCT_IMAGE', languageCode: 'pt-BR', default: true }]
+    : imagensAtuais;
+  corpo.referencedFileInformations = arquivos;
+  corpo.inDevelopmentWithoutFeaturedImage = arquivos.length === 0;
+  return corpo;
+}
+
+export async function atualizarGtin13(gtin, corpo, { f = fetch } = {}) {
+  const g = String(gtin).replace(/\D/g, '').padStart(14, '0');
+  let r = await http(`${base()}/gs1/v2/products/${g}`, { method: 'PATCH', headers: await cabecalhos(f), body: JSON.stringify(corpo) }, f);
+  if (r.status === 401) { reinicia(); r = await http(`${base()}/gs1/v2/products/${g}`, { method: 'PATCH', headers: await cabecalhos(f), body: JSON.stringify(corpo) }, f); }
+  const d = await r.json().catch(() => ({}));
+  const detalhe = [d.message, ...(d.validations || []).map((v) => v.message || v.code)].filter(Boolean).join(' | ');
+  if (!r.ok) throw new ErroGs1(`A GS1 recusou a atualização (HTTP ${r.status})${detalhe ? `: ${String(detalhe).slice(0, 400)}` : '.'}`, { status: r.status, incerto: r.status >= 500 });
+  return { status: d.product?.gtinStatusCode ?? null, avisos: (d.validations || []).map((v) => v.message || v.code).filter(Boolean) };
+}

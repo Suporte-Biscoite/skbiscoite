@@ -16,7 +16,8 @@ import { processarFilaAutomatica } from './_lib/automatico.js';
 import { aprovarECriar, avancar, tentarDeNovo } from './_lib/criacao.js';
 import { aplicarCorrecao, correcaoAtiva, desfazerCorrecao, listarCorrecoes, listarSuspeitos, proporCorrecao } from './_lib/correcao.js';
 import { aplicarRenomeacoes, desfazerRenomeacao, listarRenomeacoes, proporRenomeacoes, renomeacaoAtiva } from './_lib/renomear.js';
-import { criarGtinsEmMassa, descartarGtin, estadoDaGs1, listarGtins, proporGtins } from './_lib/gtins.js';
+import { criarGtinsEmMassa, descartarGtin, estadoDaGs1, gravarGtinNoOmie, listarGtins, proporGtins } from './_lib/gtins.js';
+import { analisarGtins, ativarGtin } from './_lib/gtin-ativacao.js';
 import { sugerirNomesDaSolicitacao } from './_lib/nome-ia.js';
 import { conferirFamiliaDaSolicitacao, conferirLista, contarEmAberto, decidir, detalharSolicitacao, editarItens, gravarConfig, lerConfig, listarSolicitacoes, reanalisar, resumoDeHoje, buscaGlobal } from './_lib/solicitacoes.js';
 
@@ -62,6 +63,9 @@ export default async function handler(req, res) {
     // GTIN rápido (GS1): propor só LÊ; criar e liberar exigem uma pessoa e GS1_ATIVO=1.
     if (acao === 'gtin-propor') return res.status(200).json(await proporGtins(sql, String(req.body.texto ?? '')));
     if (acao === 'gtin-criar') return res.status(200).json({ resultado: await criarGtinsEmMassa(sql, usuario, req.body.itens) });
+    if (acao === 'gtin-analisar') return res.status(200).json({ resultado: await analisarGtins(sql, { ids: Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : null }) });
+    if (acao === 'gtin-ativar') return res.status(200).json(await ativarGtin(sql, usuario, Number(req.body.id), req.body.dados || {}));
+    if (acao === 'gtin-omie') return res.status(200).json(await gravarGtinNoOmie(sql, Number(req.body.id)));
     if (acao === 'gtin-liberar') return res.status(200).json(await descartarGtin(sql, usuario, Number(req.body.id)));
     if (acao === 'conferir') {
       if (!clickupConfigurado()) return res.status(409).json({ error: 'O token do ClickUp ainda não foi configurado no servidor (CLICKUP_API_TOKEN).' });

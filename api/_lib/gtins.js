@@ -6,7 +6,8 @@ import { criarGtin13, ErroGs1, gs1Ativo, gs1Configurado, gs1Producao } from './g
 import { buscarTarefa, listarComentarios } from './clickup.js';
 import { comentarResultado } from './solicitacoes.js';
 import { lerTarefaClickUp } from '../../src/lib/solicitacoes.js';
-import { lerLinhasDeGtin } from '../../src/lib/gtins.js';
+import { corpoDeEan, lerLinhasDeGtin, soDigitos } from '../../src/lib/gtins.js';
+import { alterarProdutoOmie, consultarProdutoOmie } from './omie.js';
 
 export const ambienteGs1 = () => (gs1Producao() ? 'producao' : 'homologacao');
 export const TENTATIVAS_AUTOMATICAS = 3;
@@ -16,7 +17,34 @@ export function estadoDaGs1() {
   return { ativa: gs1Ativo(), configurada: gs1Configurado(), ambiente: ambienteGs1() };
 }
 
-export const listarGtins = (sql = sqlPadrao) => sql`SELECT id, codigo, descricao, ambiente, gtin, situacao_gs1, estado, origem, solicitacao_id, avisos, tentativas, erro, criado_por, criado_em FROM gtins ORDER BY id DESC LIMIT 200`;
+export const listarGtins = (sql = sqlPadrao) => sql`SELECT id, codigo, descricao, ambiente, gtin, situacao_gs1, estado, origem, solicitacao_id, avisos, tentativas, erro, criado_por, criado_em, omie_ean_em, omie_ean_erro, analise, analisado_em, ativado_em FROM gtins ORDER BY id DESC LIMIT 200`;
+
+// Grava o GTIN no campo EAN do produto no Omie (só o EAN muda). Nunca sobrescreve um EAN diferente que já esteja lá. Não lança erro: guarda o resultado.
+export async function gravarGtinNoOmie(sql, id, { consultar = consultarProdutoOmie, alterar = alterarProdutoOmie, permitirTeste = false } = {}) {
+  const [g] = await sql`SELECT id, codigo, gtin, estado, omie_ean_em, ambiente FROM gtins WHERE id = ${id}`;
+  if (!g || g.estado !== 'criado' || !g.gtin) return { ok: false, erro: 'GTIN ainda não criado.' };
+  if (g.omie_ean_em) return { ok: true, jaFeito: true };
+  if (g.ambiente !== 'producao' && !permitirTeste) return { ok: false, erro: 'GTIN de teste (homologação) não é gravado no Omie.' };
+  try {
+    const atual = await consultar({ codigo: g.codigo });
+    const ean = soDigitos(atual.ean);
+    if (ean && ean !== g.gtin) throw new Error(`O Omie já tem outro EAN neste produto (${atual.ean}). Não sobrescrevi.`);
+    if (!ean) {
+      await alterar(corpoDeEan(atual, g.gtin));
+      // Parâmetros diferentes da primeira consulta: o Omie bloqueia chamadas idênticas em sequência ("consumo redundante").
+      const depois = await consultar({ codigo_produto: Number(atual.codigo_produto) });
+      if (soDigitos(depois.ean) !== g.gtin) throw new Error('O Omie respondeu, mas o EAN não ficou gravado. Confira no Omie.');
+    }
+    await sql`UPDATE gtins SET omie_ean_em = now(), omie_ean_erro = NULL WHERE id = ${id}`;
+    await log(sql, null, 'sistema', 'gtin-gravado-no-omie', { codigo: g.codigo, gtin: g.gtin });
+    return { ok: true };
+  } catch (e) {
+    const msg = String(e.message).replace(/\s+/g, ' ').slice(0, 300);
+    await sql`UPDATE gtins SET omie_ean_erro = ${msg} WHERE id = ${id}`;
+    await log(sql, null, 'sistema', 'gtin-omie-falhou', { codigo: g.codigo, erro: msg });
+    return { ok: false, erro: msg };
+  }
+}
 
 // Cria (uma vez) o GTIN-13 de um código. Devolve { estado, gtin?, jaExistia?, erro? }.
 export async function criarGtinDoProduto(sql, { codigo, descricao, origem = 'manual', solicitacaoId = null, usuario = 'sistema', maxTentativas = null }, { criar = criarGtin13 } = {}) {
@@ -26,7 +54,7 @@ export async function criarGtinDoProduto(sql, { codigo, descricao, origem = 'man
   let id = nova?.id;
   if (!id) {
     const [atual] = await sql`SELECT id, estado, gtin, tentativas, erro FROM gtins WHERE codigo = ${codigo} AND ambiente = ${ambiente}`;
-    if (atual.estado === 'criado') return { estado: 'criado', gtin: atual.gtin, jaExistia: true };
+    if (atual.estado === 'criado') return { estado: 'criado', gtin: atual.gtin, jaExistia: true, id: atual.id };
     // Só uma falha confirmada (a GS1 recusou) pode ser repetida. "criando" e "incerto" esperam uma pessoa.
     if (atual.estado !== 'erro') return { estado: atual.estado, erro: atual.erro || 'Outra criação está em andamento ou ficou incerta: confira no site do CNP.' };
     if (maxTentativas && atual.tentativas >= maxTentativas) return { estado: 'erro', erro: `${atual.erro || 'Falhou.'} (já tentou ${atual.tentativas} vezes: use "Tentar de novo" na tela de GTIN)` };
@@ -38,7 +66,7 @@ export async function criarGtinDoProduto(sql, { codigo, descricao, origem = 'man
     const r = await criar({ descricao, sku: codigo });
     await sql`UPDATE gtins SET estado = 'criado', gtin = ${r.gtin}, situacao_gs1 = ${r.status}, avisos = ${JSON.stringify(r.avisos)}::jsonb, erro = NULL, atualizado_em = now() WHERE id = ${id}`;
     await log(sql, solicitacaoId, usuario, 'gtin-criado', { codigo, gtin: r.gtin, ambiente });
-    return { estado: 'criado', gtin: r.gtin, avisos: r.avisos };
+    return { estado: 'criado', gtin: r.gtin, avisos: r.avisos, id };
   } catch (e) {
     const incerto = e instanceof ErroGs1 ? e.incerto : false;
     const msg = String(e.message).replace(/\s+/g, ' ').slice(0, 300);
@@ -81,7 +109,7 @@ export async function proporGtins(sql, texto) {
 }
 
 // Cria os GTINs da prévia aprovada (um por vez; para quando o tempo acaba — é só repetir, o que já foi criado é pulado).
-export async function criarGtinsEmMassa(sql, usuario, itens, { criar = criarGtin13, orcamentoMs = 40000, esperaMs = 300 } = {}) {
+export async function criarGtinsEmMassa(sql, usuario, itens, { criar = criarGtin13, orcamentoMs = 40000, esperaMs = 300, omie = {} } = {}) {
   if (!gs1Ativo()) throw new Error('A criação de GTIN está desligada no servidor (GS1_ATIVO).');
   if (!gs1Configurado()) throw new Error('As credenciais da GS1 não estão configuradas no servidor.');
   if (!Array.isArray(itens) || itens.length === 0 || itens.length > 50) throw new Error('Escolha de 1 a 50 códigos.');
@@ -94,6 +122,7 @@ export async function criarGtinsEmMassa(sql, usuario, itens, { criar = criarGtin
     if (!p) { resultado.push({ codigo, estado: 'erro', erro: 'Código fora do catálogo.' }); continue; }
     const descricao = String(it.nome || '').trim() || p.descricao;
     const r = await criarGtinDoProduto(sql, { codigo, descricao, origem: 'manual', usuario: usuario.email, maxTentativas: null }, { criar });
+    if (r.estado === 'criado') { const o = await gravarGtinNoOmie(sql, r.id, omie); r.omie = o.ok ? 'gravado' : o.erro; }
     resultado.push({ codigo, ...r });
     if (r.estado === 'criado' && !r.jaExistia && esperaMs) await new Promise((ok) => setTimeout(ok, esperaMs));
   }
@@ -110,7 +139,7 @@ export function textoDoComentarioGtin(id, linhas) {
 
 // Roda o passo de GTIN de uma solicitação com todos os códigos criados. Idempotente.
 // Devolve { aplica, completo }: enquanto "aplica && !completo", a tarefa não é finalizada nem a solicitação concluída.
-export async function processarGtinsDaSolicitacao(sql, id, { criar = criarGtin13, enviar = comentarResultado, existentes = listarComentarios, buscar = buscarTarefa } = {}) {
+export async function processarGtinsDaSolicitacao(sql, id, { criar = criarGtin13, enviar = comentarResultado, existentes = listarComentarios, buscar = buscarTarefa, omie = {} } = {}) {
   const [s] = await sql`SELECT id, status, origem, tipo_ean, clickup_task_id, gtin_comentado_em, gtin_erro FROM solicitacoes WHERE id = ${id}`;
   const real = criar === criarGtin13;
   if (!s || !gs1Ativo() || s.status === 'concluida' || (s.origem === 'teste' && real)) return { aplica: false, completo: true };
@@ -128,7 +157,7 @@ export async function processarGtinsDaSolicitacao(sql, id, { criar = criarGtin13
   const feitos = [], falhas = [];
   for (const i of itens) {
     const r = await criarGtinDoProduto(sql, { codigo: i.codigo, descricao: i.descricao, origem: 'solicitacao', solicitacaoId: id, maxTentativas: TENTATIVAS_AUTOMATICAS }, { criar });
-    if (r.estado === 'criado') feitos.push({ codigo: i.codigo, descricao: i.descricao, gtin: r.gtin });
+    if (r.estado === 'criado') { feitos.push({ codigo: i.codigo, descricao: i.descricao, gtin: r.gtin }); await gravarGtinNoOmie(sql, r.id, omie); } // falha no Omie não trava: aparece na tela de GTIN
     else falhas.push(`${i.codigo}: ${r.erro || r.estado}`);
   }
   if (falhas.length) {

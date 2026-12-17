@@ -43,3 +43,15 @@ test('criarGtin13: recusa 4xx é erro certo; 5xx e falta de resposta são incert
   const cai = async (url) => { if (url.endsWith('/oauth/access-token')) return resposta(201, { access_token: 't', expires_in: 10800 }); throw Object.assign(new Error('rede'), { name: 'TypeError' }); };
   await assert.rejects(criarGtin13({ descricao: 'X', sku: '1' }, { f: cai }), (e) => e.incerto === true);
 });
+
+import { montarAtualizacaoGs1 } from './gs1.js';
+test('atualização para ativar: medidas, imagem e status', () => {
+  const c = montarAtualizacaoGs1({ descricao: 'X', sku: '1', medidas: { pesoBrutoKg: 0.3, conteudoLiquidoKg: 0.25, alturaCm: 10, larguraCm: 8 }, imagem: 'https://a/b.jpg', ativar: true });
+  assert.equal(c.company, undefined); assert.equal(c.gtinStatusCode, 'ACTIVE');
+  assert.deepEqual(c.tradeItemWeight.grossWeight, { measurementUnitCode: 'KGM', value: 0.3 });
+  assert.deepEqual(c.tradeItemMeasurements.height, { measurementUnitCode: 'CMT', value: 10 });
+  assert.equal(c.inDevelopmentWithoutFeaturedImage, false); assert.equal(c.inDevelopmentWithoutGrossWeight, false);
+  assert.equal(c.referencedFileInformations[0].referencedFileTypeCode, 'PRODUCT_IMAGE');
+  const sem = montarAtualizacaoGs1({ descricao: 'X', sku: '1', medidas: {} });
+  assert.equal(sem.gtinStatusCode, 'INACTIVE'); assert.equal(sem.inDevelopmentWithoutFeaturedImage, true); assert.equal(sem.inDevelopmentWithoutGrossWeight, true);
+});

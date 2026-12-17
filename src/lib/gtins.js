@@ -21,3 +21,31 @@ export function lerLinhasDeGtin(texto) {
   }
   return saida;
 }
+
+// AlterarProduto do Omie para gravar só o EAN: reenvia o que já estava (como na renomeação) e troca apenas o "ean".
+const MANTER_OMIE = ['codigo_produto', 'codigo', 'descricao', 'unidade', 'ncm', 'valor_unitario', 'codigo_familia', 'tipoItem'];
+export const corpoDeEan = (atual, gtin) => ({ ...Object.fromEntries(MANTER_OMIE.filter((k) => atual[k] !== undefined && atual[k] !== null).map((k) => [k, atual[k]])), ean: String(gtin) });
+export const soDigitos = (s) => String(s ?? '').replace(/\D/g, '');
+
+// O que a GS1 exige para ATIVAR (visto na prática): imagem destaque, peso bruto, conteúdo líquido, altura e largura.
+export const REQUISITOS_ATIVACAO = [
+  { chave: 'imagem', rotulo: 'Imagem do produto (link público)' },
+  { chave: 'pesoBruto', rotulo: 'Peso bruto (kg)' },
+  { chave: 'conteudoLiquido', rotulo: 'Conteúdo líquido (kg)' },
+  { chave: 'altura', rotulo: 'Altura (cm)' },
+  { chave: 'largura', rotulo: 'Largura (cm)' },
+];
+export function pendenciasDeAtivacao(p) {
+  const n = (v) => Number(v) > 0;
+  const faltando = [];
+  if (!(p.referencedFileInformations || []).some((a) => a.uniformResourceIdentifier && (a.featuredFile || a.referencedFileTypeCode === 'PRODUCT_IMAGE'))) faltando.push('imagem');
+  if (!n(p.tradeItemWeight?.grossWeight?.value)) faltando.push('pesoBruto');
+  if (!n(p.tradeItemMeasurements?.netContent?.value)) faltando.push('conteudoLiquido');
+  if (!n(p.tradeItemMeasurements?.height?.value)) faltando.push('altura');
+  if (!n(p.tradeItemMeasurements?.width?.value)) faltando.push('largura');
+  return faltando;
+}
+// Lê um número digitado (aceita vírgula). Vazio ou inválido = 0.
+export const lerNumero = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : 0; };
+// Número de gramas digitado -> quilos (a tela pede gramas, a GS1 quer kg).
+export const gramasParaKg = (g) => Math.round(lerNumero(g)) / 1000;

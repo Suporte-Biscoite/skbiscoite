@@ -23,7 +23,7 @@ const campos = (familia) => [
 ];
 const tarefa = (id, name, text, familia = 'SUPRIMENTOS') => ({ id, name, text_content: text, status: { status: 'kauã' }, custom_fields: campos(familia), date_updated: '1' });
 const IDS = ['TESTE-5', 'TESTE-19', 'TESTE-DUP', 'TESTE-OUTRA', 'TESTE-ENC', 'TESTE-COD', 'TESTE-CRIA', 'TESTE-NCM', 'TESTE-NOTA', 'TESTE-AUTO1', 'TESTE-AUTO2', 'TESTE-AUTO3', 'TESTE-AUTO4', 'TESTE-AUTO5', 'TESTE-ALT', 'TESTE-FAM', 'TESTE-REUSO', 'TESTE-NOME', 'TESTE-AUTOREUSO', 'TESTE-AUTOPAREC', 'TESTE-GTIN1', 'TESTE-GTIN2', 'TESTE-GTIN3', 'TESTE-GTIN4', 'TESTE-GTIN5', 'TESTE-GTIN6'];
-const limpar = async () => { await sql`DELETE FROM gtins WHERE codigo LIKE '40099%'`; await sql`DELETE FROM cadastros WHERE codigo LIKE '40099%'`; await sql`DELETE FROM omie_produtos WHERE codigo LIKE '40099%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'auto_ultima_criacao_teste%'`; await sql`DELETE FROM cadastros WHERE descricao LIKE 'PRODUTO FICTICIO%' OR codigo IN ('7009901', '4009901')`; await sql`DELETE FROM renomeacoes WHERE codigo LIKE '99900%'`; await sql`DELETE FROM omie_produtos WHERE codigo IN ('7009901', '99998', '7009902', '99997', '4009901', '4009902', '9990001', '9990002')`; await sql`DELETE FROM correcoes_cadastro WHERE codigo = '99997'`; await sql`DELETE FROM nomes_ia_cache WHERE resultado->>'nome_original' LIKE 'TESTE NOME SUJO%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'busca_web_teste%'`; await sql`DELETE FROM solicitacoes WHERE clickup_task_id = ANY(${IDS})`; await sql`DELETE FROM clickup_eventos WHERE task_id = ANY(${IDS})`; await sql`DELETE FROM solicitacoes_log WHERE usuario = ${usuario.email}`; };
+const limpar = async () => { await sql`DELETE FROM gtins WHERE codigo LIKE '40099%'`; await sql`DELETE FROM planilha_linhas WHERE codigo LIKE '40099%'`; await sql`DELETE FROM cadastros WHERE codigo LIKE '40099%'`; await sql`DELETE FROM omie_produtos WHERE codigo LIKE '40099%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'auto_ultima_criacao_teste%'`; await sql`DELETE FROM cadastros WHERE descricao LIKE 'PRODUTO FICTICIO%' OR codigo IN ('7009901', '4009901')`; await sql`DELETE FROM renomeacoes WHERE codigo LIKE '99900%'`; await sql`DELETE FROM omie_produtos WHERE codigo IN ('7009901', '99998', '7009902', '99997', '4009901', '4009902', '9990001', '9990002')`; await sql`DELETE FROM correcoes_cadastro WHERE codigo = '99997'`; await sql`DELETE FROM nomes_ia_cache WHERE resultado->>'nome_original' LIKE 'TESTE NOME SUJO%'`; await sql`DELETE FROM sync_meta WHERE chave LIKE 'busca_web_teste%'`; await sql`DELETE FROM solicitacoes WHERE clickup_task_id = ANY(${IDS})`; await sql`DELETE FROM clickup_eventos WHERE task_id = ANY(${IDS})`; await sql`DELETE FROM solicitacoes_log WHERE usuario = ${usuario.email}`; };
 await limpar();
 const ok = (m) => console.log('  ✓', m);
 
@@ -116,9 +116,9 @@ try {
   ok('código gerado liga ao item pelo nome; ao completar, conclui e tenta comentar (teste não envia)');
   console.log('Aprovar -> fila -> comentário -> status (sem criar nada de verdade)');
   const SEM_PROCESSAR = { orcamentoMs: 0, catalogo: async () => {} }; // nunca chama Omie/Nexaas nos testes
-  const cr = await receberTarefa(sql, tarefa('TESTE-CRIA', 'Pedido de cadastro', 'PRODUTO FICTICIO CRIACAO UM', 'SUPRIMENTOS(700)'), { origem: 'teste' });
+  const cr = await receberTarefa(sql, tarefa('TESTE-CRIA', 'Pedido de cadastro', 'PRODUTO FICTICIO EMISSAO UM', 'SUPRIMENTOS(700)'), { origem: 'teste' });
   s = await detalharSolicitacao(sql, cr.id);
-  assert.equal(s.sugestao, 'automatica'); assert.deepEqual(s.motivos, []); assert.equal(s.prefixo_codigo, '700');
+  assert.equal(s.sugestao, 'automatica', JSON.stringify(s.motivos)); assert.deepEqual(s.motivos, []); assert.equal(s.prefixo_codigo, '700');
   ok('SUPRIMENTOS(700) sem faixa no título: sem alerta, prefixo 700');
   await assert.rejects(() => aprovarECriar(sql, usuario, cr.id, SEM_PROCESSAR), /NCM/);
   s = await detalharSolicitacao(sql, cr.id); assert.equal(s.status, 'aguardando_analise'); assert.equal(s.lote_id, null);
@@ -129,7 +129,7 @@ try {
   const idLote = s.lote_id;
   s = await aprovarECriar(sql, usuario, cr.id, SEM_PROCESSAR);
   assert.equal(s.lote_id, idLote);
-  const [{ qtd }] = await sql`SELECT count(*)::int AS qtd FROM cadastros WHERE descricao = 'PRODUTO FICTICIO CRIACAO UM'`;
+  const [{ qtd }] = await sql`SELECT count(*)::int AS qtd FROM cadastros WHERE descricao = 'PRODUTO FICTICIO EMISSAO UM'`;
   assert.equal(qtd, 1);
   ok('aprovar entra na fila (modo "Só analisar" não impede); aprovar de novo não duplica');
   assert.ok(s.etapas.find((e) => e.chave === 'omie').estado === 'pendente');
@@ -408,6 +408,45 @@ try {
     assert.deepEqual(massa.map((r) => r.estado), ['criado', 'criado', 'criado', 'erro']); assert.equal(massa[2].jaExistia, true); assert.equal(n, 2);
     assert.equal((await sql`SELECT descricao FROM gtins WHERE codigo = '4009931'`)[0].descricao, 'NOME OUTRO');
     ok('GTIN rápido: prévia não cria nada; em massa cria só os novos, pula quem já tem e recusa código que não está no catálogo');
+    // 6) EAN no Omie (SIMULADO): grava só o EAN, nunca sobrescreve outro, repetir não regrava
+    const { gravarGtinNoOmie } = await import('../api/_lib/gtins.js');
+    const { analisarGtins, ativarGtin } = await import('../api/_lib/gtin-ativacao.js');
+    const [gA] = await sql`SELECT id, gtin FROM gtins WHERE codigo = '4009911'`; const [gB] = await sql`SELECT id, gtin FROM gtins WHERE codigo = '4009912'`;
+    const omieProd = { codigo_produto: 7, codigo: '4009911', descricao: 'X', ncm: '1905.90.20', ean: '', peso_bruto: 0 }; let alt = 0;
+    const consultar = async () => ({ ...omieProd }); const alterar = async (c) => { alt++; assert.equal(c.ean, gA.gtin); omieProd.ean = c.ean; };
+    assert.match((await gravarGtinNoOmie(sql, gA.id, { consultar, alterar })).erro, /teste/);
+    assert.equal((await gravarGtinNoOmie(sql, gA.id, { consultar, alterar, permitirTeste: true })).ok, true);
+    assert.equal((await gravarGtinNoOmie(sql, gA.id, { consultar, alterar, permitirTeste: true })).jaFeito, true); assert.equal(alt, 1);
+    const outroEan = async () => ({ ...omieProd, codigo: '4009912', ean: '7890000000000' });
+    const rB = await gravarGtinNoOmie(sql, gB.id, { consultar: outroEan, alterar, permitirTeste: true });
+    assert.equal(rB.ok, false); assert.match(rB.erro, /outro EAN/); assert.equal(alt, 1);
+    ok('EAN no Omie: grava só o EAN, uma vez; EAN diferente já existente nunca é sobrescrito (vira aviso)');
+
+    // 7) ativação: lê o que falta, sugere do Omie/ClickUp, só ativa com tudo e depois de uma pessoa confirmar
+    const gs1Produto = { gtinStatusCode: 'INACTIVE', referencedFileInformations: [], tradeItemWeight: {}, tradeItemMeasurements: {}, validations: [{ message: 'falta imagem' }] };
+    const ler = async () => gs1Produto;
+    const omieComPeso = async () => ({ peso_bruto: 0.3, peso_liq: 0.25, altura: 10, largura: 8, profundidade: 6 });
+    const an = await analisarGtins(sql, { ids: [gA.id], ler, omie: omieComPeso, buscar: async () => ({ attachments: [] }) });
+    assert.deepEqual(an[0].faltando, ['imagem', 'pesoBruto', 'conteudoLiquido', 'altura', 'largura']);
+    const [linha] = await sql`SELECT analise FROM gtins WHERE id = ${gA.id}`; assert.equal(linha.analise.sugestoes.pesoBrutoKg, 0.3); assert.equal(linha.analise.sugestoes.alturaCm, 10);
+    let patch = null; const atualizar = async (g, corpo) => { patch = corpo; gs1Produto.gtinStatusCode = corpo.gtinStatusCode; return { status: corpo.gtinStatusCode, avisos: [] }; };
+    await assert.rejects(() => ativarGtin(sql, usuario, gA.id, { pesoBrutoG: '300' }, { ler, atualizar }), /Ainda falta: imagem, conteúdo líquido, altura, largura/); assert.equal(patch, null);
+    await assert.rejects(() => ativarGtin(sql, usuario, gA.id, { imagemUrl: 'http://x/a.jpg', pesoBrutoG: '300', conteudoLiquidoG: '250', alturaCm: '10', larguraCm: '8' }, { ler, atualizar }), /https/);
+    const feito = await ativarGtin(sql, usuario, gA.id, { imagemUrl: 'https://x.com/a.jpg', pesoBrutoG: '300', conteudoLiquidoG: '250', alturaCm: '10', larguraCm: '8,5' }, { ler, atualizar });
+    assert.equal(feito.situacao, 'ACTIVE'); assert.equal(patch.gtinStatusCode, 'ACTIVE'); assert.equal(patch.tradeItemWeight.grossWeight.value, 0.3); assert.equal(patch.tradeItemMeasurements.width.value, 8.5); assert.equal(patch.company, undefined);
+    assert.equal((await sql`SELECT situacao_gs1, ativado_por FROM gtins WHERE id = ${gA.id}`)[0].ativado_por, usuario.email);
+    await assert.rejects(() => ativarGtin(sql, usuario, gA.id, {}, { ler, atualizar }), /já está ativo/);
+    ok('ativação: mostra o que falta, sugere peso/medidas do Omie, recusa incompleto e link sem https, ativa com tudo e não ativa duas vezes');
+    // 8) planilha de cadastro (Google SIMULADO): só 300/400, só células vazias, uma vez por código
+    const { registrarNaPlanilha } = await import('../api/_lib/planilha.js');
+    const grade = [['', '4000078', 'DECORADO MUNDO'], ['', '', 'PRODUTO FICTICIO ALFA UM', '', 'SALGADOS', 'MARCOS', '11/12/2026', '', '', '', 'INTERNA']];
+    const escritas = []; const leitor = async () => grade; const escritor = async (c) => { escritas.push(...c); };
+    const rp = await registrarNaPlanilha(sql, p1.id, { ler: leitor, escrever: escritor, ativa: true });
+    assert.deepEqual(rp, { aplica: true, completo: true });
+    assert.deepEqual(escritas.map((c) => c.celula + '=' + c.valor).sort(), ['A4=EM PROCESSO', 'A5=EM PROCESSO', 'B4=4009911', 'B5=4009912', 'C5=PRODUTO FICTICIO ALFA DOIS', 'F5=' + (await sql`SELECT solicitante FROM solicitacoes WHERE id = ${p1.id}`)[0].solicitante, 'G5=' + escritas.find((c) => c.celula === 'G5')?.valor, 'K5=INTERNA'].filter((x) => !/=undefined|=$/.test(x)).sort());
+    const antes = escritas.length; await registrarNaPlanilha(sql, p1.id, { ler: leitor, escrever: escritor, ativa: true }); assert.equal(escritas.length, antes);
+    assert.deepEqual(await registrarNaPlanilha(sql, p1.id, { ler: leitor, escrever: escritor, ativa: false }), { aplica: false, completo: true });
+    ok('planilha: nome já digitado recebe só status e código; produto novo vai para a primeira linha vazia; repetir não duplica; desligada não faz nada');
     delete process.env.GS1_ATIVO;
     await assert.rejects(() => criarGtinsEmMassa(sql, usuario, [{ codigo: '4009930' }], { criar: criaOk }), /desligada/);
     ok('GTIN: sem GS1_ATIVO nada é criado');

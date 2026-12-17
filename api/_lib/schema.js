@@ -147,6 +147,15 @@ export function garantirEsquema(sql = sqlPadrao) {
       erro text,
       criado_por text, criado_em timestamptz NOT NULL DEFAULT now(), atualizado_em timestamptz NOT NULL DEFAULT now(),
       UNIQUE (codigo, ambiente))`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS omie_ean_em timestamptz`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS omie_ean_erro text`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS analise jsonb`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS analisado_em timestamptz`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS ativado_em timestamptz`;
+    await sql`ALTER TABLE gtins ADD COLUMN IF NOT EXISTS ativado_por text`;
+    await sql`CREATE TABLE IF NOT EXISTS planilha_linhas (codigo text PRIMARY KEY, linha integer NOT NULL, solicitacao_id bigint, em timestamptz NOT NULL DEFAULT now())`;
+    await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS planilha_em timestamptz`;
+    await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS planilha_erro text`;
     await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS tipo_ean text`;
     await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS gtin_comentado_em timestamptz`;
     await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS gtin_erro text`;

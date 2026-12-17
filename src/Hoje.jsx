@@ -24,7 +24,7 @@ export default function Hoje({ api, irPara }) {
   if (erro) return <div className="cad-erro" role="alert">Não consegui carregar o resumo: {erro} <button type="button" className="b-btn-outline cad-mini" onClick={carregar}>Tentar de novo</button></div>;
   if (!d) return <p className="cad-vazio">Carregando…</p>;
   const r = d.robo;
-  const tudoEmDia = d.aguardando === 0 && d.com_problema === 0;
+  const tudoEmDia = d.aguardando === 0 && d.com_problema === 0 && !(d.gtins_inativos > 0);
   return (
     <div className="hoje fade-in">
       <section className="b-card cad-secao" aria-labelledby="hoje-busca">
@@ -52,6 +52,9 @@ export default function Hoje({ api, irPara }) {
             <button type="button" className={'hoje-cartao' + (d.com_problema ? ' hoje-cartao--alerta' : '')} onClick={() => irPara('solicitacoes')}>
               <strong>{d.com_problema}</strong><span>{d.com_problema === 1 ? 'pedido com problema' : 'pedidos com problema'}</span>
             </button>
+            {d.gtins_inativos > 0 && <button type="button" className="hoje-cartao hoje-cartao--alerta" onClick={() => irPara('gtin')}>
+              <strong>{d.gtins_inativos}</strong><span>{d.gtins_inativos === 1 ? 'GTIN inativo (trava o faturamento)' : 'GTINs inativos (travam o faturamento)'}</span>
+            </button>}
             <button type="button" className="hoje-cartao" onClick={() => irPara('solicitacoes')}>
               <strong>{d.concluidas_hoje}</strong><span>concluídos hoje</span>
             </button>

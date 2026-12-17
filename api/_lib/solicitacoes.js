@@ -228,7 +228,8 @@ export async function resumoDeHoje(sql) {
   const problemas = await sql`SELECT id, titulo, COALESCE(status_erro, comentario_erro) AS erro FROM solicitacoes WHERE rota <> 'alteracao' AND status IN ('na_fila', 'processando') AND (status_erro IS NOT NULL OR comentario_erro IS NOT NULL) ORDER BY atualizado_em DESC LIMIT 5`;
   const config = await lerConfig(sql);
   const ultima = (await lerEstado(sql, 'auto_ultima_criacao'))?.em ?? null;
-  return { ...r, robo: { modo: config.modo, pausado: config.pausado, criadasHoje: robo_hoje, limiteDia: config.limiteAutoPorDia, intervaloMinutos: config.intervaloMinutos, ultimaCriacao: ultima ? new Date(ultima).toISOString() : null }, proximas, problemas };
+  const [{ gtins_inativos }] = await sql`SELECT count(*)::int AS gtins_inativos FROM gtins WHERE estado = 'criado' AND ambiente = 'producao' AND situacao_gs1 IS DISTINCT FROM 'ACTIVE'`;
+  return { ...r, gtins_inativos, robo: { modo: config.modo, pausado: config.pausado, criadasHoje: robo_hoje, limiteDia: config.limiteAutoPorDia, intervaloMinutos: config.intervaloMinutos, ultimaCriacao: ultima ? new Date(ultima).toISOString() : null }, proximas, problemas };
 }
 
 export async function detalharSolicitacao(sql, id) {

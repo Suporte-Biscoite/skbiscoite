@@ -13,3 +13,15 @@ test('aponta repetido, inválido e excesso de linhas', () => {
   const muitas = lerLinhasDeGtin(Array.from({ length: 52 }, (_, i) => `1000${i + 100}`).join('\n'));
   assert.equal(muitas.filter((x) => x.erro).length, 2);
 });
+
+import { corpoDeEan, gramasParaKg, pendenciasDeAtivacao } from './gtins.js';
+test('o que falta para ativar', () => {
+  assert.deepEqual(pendenciasDeAtivacao({}), ['imagem', 'pesoBruto', 'conteudoLiquido', 'altura', 'largura']);
+  const completo = { referencedFileInformations: [{ uniformResourceIdentifier: 'https://x/a.jpg', featuredFile: true }], tradeItemWeight: { grossWeight: { value: 0.3 } }, tradeItemMeasurements: { netContent: { value: 0.25 }, height: { value: 10 }, width: { value: 8 } } };
+  assert.deepEqual(pendenciasDeAtivacao(completo), []);
+  assert.deepEqual(pendenciasDeAtivacao({ ...completo, tradeItemMeasurements: { netContent: { value: 0.25 }, height: { value: 10 } } }), ['largura']);
+});
+test('gramas viram quilos e o corpo do EAN só troca o ean', () => {
+  assert.equal(gramasParaKg('300'), 0.3); assert.equal(gramasParaKg('1,5'), 0.002); assert.equal(gramasParaKg(''), 0);
+  assert.deepEqual(corpoDeEan({ codigo_produto: 1, codigo: 'A', descricao: 'X', ncm: '1', peso_bruto: 5, ean: '' }, '7908739100011'), { codigo_produto: 1, codigo: 'A', descricao: 'X', ncm: '1', ean: '7908739100011' });
+});
