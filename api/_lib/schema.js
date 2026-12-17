@@ -131,6 +131,25 @@ export function garantirEsquema(sql = sqlPadrao) {
       criado_por text, criado_em timestamptz NOT NULL DEFAULT now(),
       aprovado_por text, aprovado_em timestamptz, aplicado_em timestamptz,
       desfeito_por text, desfeito_em timestamptz, erro text)`;
+    // GTIN-13 criado na GS1 (CNP): um por código e ambiente (teste/produção). 'incerto' = a GS1 pode ter criado e a resposta se perdeu: confira no CNP.
+    await sql`CREATE TABLE IF NOT EXISTS gtins (
+      id bigserial PRIMARY KEY,
+      codigo text NOT NULL,
+      descricao text NOT NULL,
+      ambiente text NOT NULL DEFAULT 'homologacao',
+      gtin text,
+      situacao_gs1 text,
+      estado text NOT NULL DEFAULT 'criando',
+      origem text NOT NULL DEFAULT 'manual',
+      solicitacao_id bigint,
+      avisos jsonb NOT NULL DEFAULT '[]'::jsonb,
+      tentativas integer NOT NULL DEFAULT 0,
+      erro text,
+      criado_por text, criado_em timestamptz NOT NULL DEFAULT now(), atualizado_em timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (codigo, ambiente))`;
+    await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS tipo_ean text`;
+    await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS gtin_comentado_em timestamptz`;
+    await sql`ALTER TABLE solicitacoes ADD COLUMN IF NOT EXISTS gtin_erro text`;
     // Nome sujo: sugestão da IA por item e cache das pesquisas.
     await sql`ALTER TABLE solicitacao_itens ADD COLUMN IF NOT EXISTS nome_ia jsonb`;
     await sql`ALTER TABLE solicitacao_itens ADD COLUMN IF NOT EXISTS nome_original text`;

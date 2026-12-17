@@ -131,6 +131,7 @@ export async function receberTarefa(sql, tarefaApi, { origem = 'clickup', catalo
     await sql`INSERT INTO solicitacao_itens (solicitacao_id, ordem, linha, original, descricao, avisos, parecidos, codigo_existente)
       VALUES (${id}, ${ordem + 1}, ${item.linha}, ${item.original}, ${item.descricao}, ${JSON.stringify(item.avisos)}::jsonb, ${JSON.stringify(item.parecidos || [])}::jsonb, ${item.codigoExistente})`;
   }
+  await sql`UPDATE solicitacoes SET tipo_ean = ${t.tipoEan || null} WHERE id = ${id}`;
   await sql`INSERT INTO solicitacoes_log (solicitacao_id, usuario, acao, detalhe) VALUES (${id}, 'sistema', ${existente ? 'reanalisada' : 'recebida'}, ${JSON.stringify({ itens: analise.itens.length, sugestao: analise.sugestao })}::jsonb)`;
   const ia = familiaIA ?? (origem !== 'teste' && process.env.OPENAI_API_KEY ? (titulo, familia, nomes) => perguntarFamiliaIA(titulo, familia, nomes, { timeoutMs: 12000 }) : null);
   if (ia && analise.rota === 'criar' && analise.itens.length) await conferirFamiliaDaSolicitacao(sql, id, { ia }).catch(() => {});
@@ -237,7 +238,8 @@ export async function detalharSolicitacao(sql, id) {
   const historico = await sql`SELECT usuario, acao, detalhe, em FROM solicitacoes_log WHERE solicitacao_id = ${id} ORDER BY em DESC LIMIT 50`;
   const cadastros = s.lote_id ? await sql`SELECT id, linha, descricao, codigo, acao, nexaas_origem, omie_status, omie_erro, nexaas_status, nexaas_erro, atualizado_em FROM cadastros WHERE lote_id = ${s.lote_id} ORDER BY id` : [];
   const padroes = await lerNcmPadrao(sql);
-  return { ...s, itens, historico, cadastros, etapas: montarEtapas(s, cadastros), ncmPadraoDaFamilia: padroes[s.prefixo_codigo] ?? padroes[s.familia_prefixo] ?? null, statusConcluido: process.env.CLICKUP_STATUS_CONCLUIDO || null };
+  const gtins = await sql`SELECT codigo, gtin, estado, ambiente, erro FROM gtins WHERE solicitacao_id = ${id} ORDER BY id`;
+  return { ...s, gtins, itens, historico, cadastros, etapas: montarEtapas(s, cadastros), ncmPadraoDaFamilia: padroes[s.prefixo_codigo] ?? padroes[s.familia_prefixo] ?? null, statusConcluido: process.env.CLICKUP_STATUS_CONCLUIDO || null };
 }
 
 const ESTADOS_EDITAVEIS = ['aguardando_analise', 'recebida'];

@@ -5,6 +5,7 @@ import Solicitacoes from './Solicitacoes.jsx';
 import Ajuda from './Ajuda.jsx';
 import Hoje from './Hoje.jsx';
 import Renomear from './Renomear.jsx';
+import Gtin from './Gtin.jsx';
 import './App.css';
 
 // ================= CONEXÃO COM O BANCO (via /api, Neon) =================
@@ -374,6 +375,9 @@ function App() {
               <button onClick={() => setModo('renomear')} aria-current={modo === 'renomear' ? 'page' : undefined} style={{ background: modo === 'renomear' ? 'var(--bg-vanilla)' : 'transparent', color: modo === 'renomear' ? 'var(--brand-gold)' : 'var(--text-espresso)', border: modo === 'renomear' ? '1px solid var(--border-cream)' : '1px solid transparent', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', textAlign: 'left', fontWeight: '500', cursor: 'pointer', transition: 'all 0.2s', width: '100%' }}>
                 Renomear códigos
               </button>
+              <button onClick={() => setModo('gtin')} aria-current={modo === 'gtin' ? 'page' : undefined} style={{ background: modo === 'gtin' ? 'var(--bg-vanilla)' : 'transparent', color: modo === 'gtin' ? 'var(--brand-gold)' : 'var(--text-espresso)', border: modo === 'gtin' ? '1px solid var(--border-cream)' : '1px solid transparent', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', textAlign: 'left', fontWeight: '500', cursor: 'pointer', transition: 'all 0.2s', width: '100%' }}>
+                GTIN rápido
+              </button>
               <button onClick={() => setModo('historico')} style={{ background: modo === 'historico' ? 'var(--bg-vanilla)' : 'transparent', color: modo === 'historico' ? 'var(--brand-gold)' : 'var(--text-espresso)', border: modo === 'historico' ? '1px solid var(--border-cream)' : '1px solid transparent', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', textAlign: 'left', fontWeight: '500', cursor: 'pointer', transition: 'all 0.2s', width: '100%' }}>
                 Histórico & Auditoria
               </button>
@@ -398,6 +402,7 @@ function App() {
             <h1 className="brand-font">
               {modo === 'hoje' && 'Início'}
               {modo === 'renomear' && 'Renomear códigos'}
+              {modo === 'gtin' && 'GTIN rápido'}
               {modo === 'individual' && 'Novo SKU'}
               {modo === 'massa' && 'Importação em Lote'}
               {modo === 'importar' && 'Importar do Omie'}
@@ -429,6 +434,7 @@ function App() {
         </header>
 
         {modo === 'renomear' && ehTI && <Renomear api={api} exibirToast={exibirToast} />}
+        {modo === 'gtin' && ehTI && <Gtin api={api} exibirToast={exibirToast} />}
         {modo === 'hoje' && ehTI && <Hoje api={api} irPara={setModo} />}
         {modo === 'importar' && <Importar api={api} exibirToast={exibirToast} />}
         {modo === 'solicitacoes' && ehTI && <Solicitacoes api={api} exibirToast={exibirToast} aoAbrirAjuda={() => setModo('ajuda')} />}

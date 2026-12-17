@@ -10,6 +10,7 @@ import { criarLote, estadoDoLote, processarLote, registrarJaCadastrados, reproce
 import { resolverExistentes } from './existentes.js';
 import { atualizarStatusTarefa } from './clickup.js';
 import { comentarCodigos, detalharSolicitacao, lerConfig } from './solicitacoes.js';
+import { processarGtinsDaSolicitacao } from './gtins.js';
 import { obterFamiliaPorPrefixo } from '../../src/lib/familias.js';
 import { normalizarNcm } from '../../src/lib/skus.js';
 import { lerNcmPadrao } from './ncm.js';
@@ -88,7 +89,7 @@ export async function aprovarECriar(sql = sqlPadrao, usuario, id, opcoes = {}) {
 }
 
 // Uma rodada. A tela chama de novo enquanto houver trabalho e nenhum erro.
-export async function avancar(sql = sqlPadrao, usuario, id, { orcamentoMs = 20000, enviarComentario, atualizarStatus = atualizarStatusTarefa } = {}) {
+export async function avancar(sql = sqlPadrao, usuario, id, { orcamentoMs = 20000, enviarComentario, atualizarStatus = atualizarStatusTarefa, gtinOpcoes = {} } = {}) {
   const [s] = await sql`SELECT * FROM solicitacoes WHERE id = ${id}`;
   if (!s) throw new Error('Solicitação não encontrada.');
   if (!s.lote_id) throw new Error('Esta solicitação ainda não foi aprovada para criação.');
@@ -104,15 +105,18 @@ export async function avancar(sql = sqlPadrao, usuario, id, { orcamentoMs = 2000
   for (const c of cadastros.filter((x) => x.omie_status === 'ok' && x.codigo)) {
     await sql`UPDATE solicitacao_itens SET codigo_gerado = ${c.codigo}, status = 'codigo_gerado' WHERE cadastro_id = ${c.id} AND codigo_gerado IS DISTINCT FROM ${c.codigo}`;
   }
+  let gtin = { aplica: false, completo: true };
   const todosOk = cadastros.length > 0 && cadastros.every((c) => c.omie_status === 'ok' && c.nexaas_status === 'ok');
   if (todosOk) {
     await sql`UPDATE solicitacoes SET codigos_em = COALESCE(codigos_em, now()) WHERE id = ${id}`;
     const opcoesComentario = enviarComentario ? { enviar: enviarComentario } : {};
     const [atual] = await sql`SELECT comentado_em, comentario_erro, status_atualizado_em, status_erro FROM solicitacoes WHERE id = ${id}`;
     if (!atual.comentado_em && !atual.comentario_erro) await comentarCodigos(sql, id, opcoesComentario);
-    await atualizarStatusDaTarefa(sql, id, { atualizarStatus });
+    // GTIN-13 (só se a solicitação pediu e GS1_ATIVO=1): nunca atrasa os códigos; enquanto faltar, a tarefa não é finalizada.
+    gtin = await processarGtinsDaSolicitacao(sql, id, gtinOpcoes).catch((erro) => ({ aplica: true, completo: false, erro: String(erro.message).slice(0, 200) }));
+    if (gtin.completo) await atualizarStatusDaTarefa(sql, id, { atualizarStatus });
   }
-  await fecharSeCompleta(sql, id);
+  await fecharSeCompleta(sql, id, gtin);
   return detalharSolicitacao(sql, id);
 }
 
@@ -136,7 +140,8 @@ export async function atualizarStatusDaTarefa(sql, id, { atualizarStatus = atual
 }
 
 // Concluída = códigos criados + comentário enviado (+ status atualizado, quando configurado).
-async function fecharSeCompleta(sql, id) {
+async function fecharSeCompleta(sql, id, gtin = { completo: true }) {
+  if (!gtin.completo) return;
   await sql`UPDATE solicitacoes SET status = 'concluida', atualizado_em = now()
     WHERE id = ${id} AND status IN ('na_fila', 'processando') AND comentado_em IS NOT NULL
       AND (status_atualizado_em IS NOT NULL OR ${!process.env.CLICKUP_STATUS_CONCLUIDO})`;
