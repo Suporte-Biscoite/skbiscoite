@@ -212,9 +212,9 @@ try {
   ok('sem PDF avisa; sem chave da IA a leitura direta continua funcionando');
   console.log('Criação automática (sempre restrita às tarefas de teste, nunca à fila real)');
   const novaAuto = (id, titulo, nome, familia) => receberTarefa(sql, tarefa(id, titulo, nome, familia), { origem: 'teste' });
-  const a1 = await novaAuto('TESTE-AUTO1', 'Pedido ok', 'PRODUTO FICTICIO CRIACAO AUTO UM', 'EXTERNO(300)');
-  const a2 = await novaAuto('TESTE-AUTO2', 'Pedido VETO da IA', 'PRODUTO FICTICIO CRIACAO AUTO DOIS', 'INTERNO(400)');
-  const a3 = await novaAuto('TESTE-AUTO3', 'Pedido sem nota', 'PRODUTO FICTICIO CRIACAO AUTO TRES', 'SUPRIMENTOS(700)');
+  const a1 = await novaAuto('TESTE-AUTO1', 'Pedido ok', 'PRODUTO FICTICIO ROBO SIMULADO UM', 'EXTERNO(300)');
+  const a2 = await novaAuto('TESTE-AUTO2', 'Pedido VETO da IA', 'PRODUTO FICTICIO ROBO SIMULADO DOIS', 'INTERNO(400)');
+  const a3 = await novaAuto('TESTE-AUTO3', 'Pedido sem nota', 'PRODUTO FICTICIO ROBO SIMULADO TRES', 'SUPRIMENTOS(700)');
   const todosIds = [a1.id, a2.id, a3.id];
   const iaFalsa = async (sol) => (sol.titulo.includes('VETO') ? { ok: false, motivo: 'parece comentário' } : { ok: true, motivo: '' });
   const semNota = async () => { throw new Error('A tarefa não tem nota em PDF anexada.'); };
@@ -241,8 +241,8 @@ try {
   s = await detalharSolicitacao(sql, a2.id); assert.equal(s.status, 'aguardando_analise'); // a IA barrou: fica para uma pessoa
   ok('automático: cria só a que passou nas regras e na IA (NCM padrão marcado para revisão); a barrada fica para análise');
 
-  const a4 = await novaAuto('TESTE-AUTO4', 'Pedido ok 2', 'PRODUTO FICTICIO CRIACAO AUTO QUATRO', 'INTERNO(400)');
-  const a5 = await novaAuto('TESTE-AUTO5', 'Pedido ok 3', 'PRODUTO FICTICIO CRIACAO AUTO CINCO', 'EMBALAGEM(200)');
+  const a4 = await novaAuto('TESTE-AUTO4', 'Pedido ok 2', 'PRODUTO FICTICIO ROBO SIMULADO QUATRO', 'INTERNO(400)');
+  const a5 = await novaAuto('TESTE-AUTO5', 'Pedido ok 3', 'PRODUTO FICTICIO ROBO SIMULADO CINCO', 'EMBALAGEM(200)');
   const base2 = { ...base, ids: [a4.id, a5.id] };
   const cedo = await processarFilaAutomatica(sql, { ...base2, agora: agora + 60000, configExtra: config('automatico') });
   assert.equal(cedo.criadas, 0); assert.equal(cedo.aguardandoIntervalo, true);
