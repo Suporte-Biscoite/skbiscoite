@@ -83,8 +83,8 @@ export async function processarFilaAutomatica(sql = sqlPadrao, { ia, lerNota, av
   if (!lerNota) delete opcoesAvaliacao.lerNota;
 
   if (config.modo === 'automatico') {
-    // Termina o que o robô já aprovou (Omie -> Nexaas -> comentário -> status).
-    const andamento = await sql`SELECT id FROM solicitacoes WHERE decidido_por = ${ROBO.email} AND status IN ('na_fila', 'processando') AND (${ids}::bigint[] IS NULL OR id = ANY(${ids}::bigint[])) ORDER BY id LIMIT 3`;
+    // Termina o que o robô já aprovou (Omie -> Nexaas -> comentário -> status). Nunca retoma tarefa de teste na produção (só quando os ids de teste vêm explícitos).
+    const andamento = await sql`SELECT id FROM solicitacoes WHERE decidido_por = ${ROBO.email} AND status IN ('na_fila', 'processando') AND (origem = 'clickup' OR ${ids}::bigint[] IS NOT NULL) AND (${ids}::bigint[] IS NULL OR id = ANY(${ids}::bigint[])) ORDER BY id LIMIT 3`;
     for (const a of andamento) { await avancar(sql, ROBO, a.id, avancarOpcoes); resumo.continuadas++; }
   }
 
