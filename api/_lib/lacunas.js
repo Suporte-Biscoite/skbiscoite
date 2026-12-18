@@ -77,15 +77,27 @@ export async function analisarLacunas(sql = sqlPadrao, { origens = ['clickup'], 
   return lacunas.sort((a, b) => ORDEM[a.gravidade] - ORDEM[b.gravidade]);
 }
 
-// Só refaz o que é seguro: a planilha (idempotente, só células vazias). Máx. 3 pedidos por rodada.
-export async function repararLacunas(sql = sqlPadrao, { registrar = registrarNaPlanilha, ativa = planilhaAtiva(), origens = ['clickup'], desde: desdeFixo = null } = {}) {
-  if (!ativa) return { planilha: 0 };
-  const desde = desdeFixo ?? await desdePlanilha(sql, { criar: true });
-  const pend = await pendentesDaPlanilha(sql, desde, origens);
-  let planilha = 0;
-  for (const p of pend.slice(0, 3)) {
-    const r = await registrar(sql, p.id).catch(() => null);
-    if (r?.completo) planilha++;
+// Só refaz o que é seguro e idempotente, no máximo 3 de cada por rodada:
+// - planilha de cadastro (só células vazias);
+// - EAN no Omie de GTIN já criado e ainda NÃO tentado (nunca sobrescreve EAN diferente; quem deu erro fica para uma pessoa, pelo botão em GTIN rápido).
+export async function repararLacunas(sql = sqlPadrao, { registrar = registrarNaPlanilha, ativa = planilhaAtiva(), origens = ['clickup'], desde: desdeFixo = null, gs1 = gs1Ativo(), gravar = null } = {}) {
+  const resumo = { planilha: 0, ean: 0 };
+  if (ativa) {
+    const desde = desdeFixo ?? await desdePlanilha(sql, { criar: true });
+    const pend = await pendentesDaPlanilha(sql, desde, origens);
+    for (const p of pend.slice(0, 3)) {
+      const r = await registrar(sql, p.id).catch(() => null);
+      if (r?.completo) resumo.planilha++;
+    }
   }
-  return { planilha };
+  if (gs1) {
+    const gravarEan = gravar ?? (await import('./gtins.js')).gravarGtinNoOmie;
+    const ambiente = gs1Producao() ? 'producao' : 'homologacao';
+    const faltam = await sql`SELECT id FROM gtins WHERE ambiente = ${ambiente} AND estado = 'criado' AND gtin IS NOT NULL AND omie_ean_em IS NULL AND omie_ean_erro IS NULL ORDER BY id LIMIT 3`;
+    for (const g of faltam) {
+      const r = await gravarEan(sql, g.id).catch(() => null);
+      if (r?.ok) resumo.ean++;
+    }
+  }
+  return resumo;
 }

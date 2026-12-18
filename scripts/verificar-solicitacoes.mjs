@@ -457,7 +457,13 @@ try {
     const regLacuna = (s, id) => registrarNaPlanilha(s, id, { ler: leitor, escrever: escritor, ativa: true });
     for (let k = 0; k < 5; k++) await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: true });
     assert.ok(!(await analisarLacunas(sql, opLac)).some((l) => l.id === 'planilha' && l.itens.some((i) => i.solicitacao === p1.id)), 'depois da rotina a lacuna some');
-    assert.deepEqual(await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: false }), { planilha: 0 });
+    assert.deepEqual(await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: false, gs1: false }), { planilha: 0, ean: 0 });
+    // EAN: GTIN criado e nunca tentado no Omie é refeito pela rotina (Omie SIMULADO); o que já deu erro fica para uma pessoa
+    const [gE] = await sql`INSERT INTO gtins (codigo, descricao, ambiente, gtin, estado, origem) VALUES ('4009961', 'PRODUTO FICTICIO EAN LACUNA', 'homologacao', '7890000000017', 'criado', 'manual') RETURNING id`;
+    const [gF] = await sql`INSERT INTO gtins (codigo, descricao, ambiente, gtin, estado, origem, omie_ean_erro) VALUES ('4009962', 'PRODUTO FICTICIO EAN ERRO', 'homologacao', '7890000000024', 'criado', 'manual', 'O Omie já tem outro EAN') RETURNING id`;
+    const tentados = []; const gravarFalso = async (s, idg) => { tentados.push(String(idg)); await s`UPDATE gtins SET omie_ean_em = now() WHERE id = ${idg}`; return { ok: true }; };
+    let repE = { ean: 0 }; for (let k = 0; k < 8; k++) repE = { ean: repE.ean + (await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: false, gs1: true, gravar: gravarFalso })).ean };
+    assert.ok(tentados.includes(String(gE.id)) && !tentados.includes(String(gF.id)) && repE.ean >= 1, JSON.stringify([tentados, repE]));
     ok('lacunas: detecta planilha pendente, a rotina refaz sozinha e a lacuna some; desligada não faz nada');
     delete process.env.GS1_ATIVO;
     await assert.rejects(() => criarGtinsEmMassa(sql, usuario, [{ codigo: '4009930' }], { criar: criaOk }), /desligada/);
