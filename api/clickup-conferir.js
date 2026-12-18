@@ -7,6 +7,7 @@ import { clickupConfigurado } from './_lib/clickup.js';
 import { conferirLista } from './_lib/solicitacoes.js';
 import { processarFilaAutomatica } from './_lib/automatico.js';
 import { garantirCatalogo } from './_lib/catalogo.js';
+import { repararLacunas } from './_lib/lacunas.js';
 
 export default async function handler(req, res) {
   const segredo = process.env.CRON_SECRET;
@@ -17,9 +18,10 @@ export default async function handler(req, res) {
   try {
     await garantirEsquema();
     await garantirCatalogo(sql).catch(() => {}); // mantém o espelho do Omie em dia (leitura)
+    const lacunas = await repararLacunas(sql).catch((erro) => ({ erro: String(erro.message).slice(0, 200) })); // refaz só o que é seguro (planilha)
     const lista = await conferirLista(sql);
     const automatico = await processarFilaAutomatica(sql).catch((erro) => ({ erro: String(erro.message).slice(0, 200) }));
-    return res.status(200).json({ ...lista, automatico });
+    return res.status(200).json({ ...lista, automatico, lacunas });
   } catch (erro) {
     console.error('Erro na conferência do ClickUp:', erro.message);
     return res.status(500).json({ error: 'Erro na conferência.' });

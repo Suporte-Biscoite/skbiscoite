@@ -76,6 +76,24 @@ export default function Hoje({ api, irPara }) {
         <div className="sol-botoes"><button type="button" className="b-btn" onClick={() => irPara('solicitacoes')}>Abrir Solicitações</button></div>
       </section>
 
+      <section className="b-card cad-secao" aria-labelledby="hoje-lacunas">
+        <h3 id="hoje-lacunas" className="brand-font">Lacunas: o que ficou pela metade</h3>
+        {!(d.lacunas?.length) ? (
+          <p className="cad-vazio">Nenhuma lacuna encontrada. O sistema confere isso sozinho e refaz o que é seguro (como a planilha de cadastro).</p>
+        ) : (
+          <ul className="hoje-lista">
+            {d.lacunas.map((l) => (
+              <li key={l.id}>
+                <strong>{l.gravidade === 'alta' ? 'Atenção: ' : ''}{l.titulo} ({l.itens.length})</strong>
+                <span>{l.oQueFazer}</span>
+                <ul>{l.itens.slice(0, 5).map((it, k) => <li key={k}>{it.texto}</li>)}{l.itens.length > 5 && <li>e mais {l.itens.length - 5}…</li>}</ul>
+                {l.ir && <button type="button" className="b-btn-outline cad-mini" onClick={() => irPara(l.ir)}>{l.ir === 'gtin' ? 'Abrir GTIN rápido' : 'Abrir Solicitações'}</button>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section className="b-card cad-secao" aria-labelledby="hoje-robo">
         <h3 id="hoje-robo" className="brand-font">Como está o robô</h3>
         <dl className="cad-previa sol-previa">

@@ -6,6 +6,7 @@ import { lerEstado, gravarEstado } from './catalogo.js';
 import { CONFIG_PADRAO, analisarSolicitacao, lerTarefaClickUp, prepararCatalogo } from '../../src/lib/solicitacoes.js';
 import { obterFamiliaPorPrefixo } from '../../src/lib/familias.js';
 import { lerNcmPadrao } from './ncm.js';
+import { analisarLacunas } from './lacunas.js';
 import { conferirFamilia, perguntarFamiliaIA } from './familia-ia.js';
 import { padronizarNome } from '../../src/lib/regras.js';
 import { buscarTarefa, comentarTarefa, listarComentarios, listasMonitoradas, listarTarefasDaLista } from './clickup.js';
@@ -229,7 +230,8 @@ export async function resumoDeHoje(sql) {
   const config = await lerConfig(sql);
   const ultima = (await lerEstado(sql, 'auto_ultima_criacao'))?.em ?? null;
   const [{ gtins_inativos }] = await sql`SELECT count(*)::int AS gtins_inativos FROM gtins WHERE estado = 'criado' AND ambiente = 'producao' AND situacao_gs1 IS DISTINCT FROM 'ACTIVE'`;
-  return { ...r, gtins_inativos, robo: { modo: config.modo, pausado: config.pausado, criadasHoje: robo_hoje, limiteDia: config.limiteAutoPorDia, intervaloMinutos: config.intervaloMinutos, ultimaCriacao: ultima ? new Date(ultima).toISOString() : null }, proximas, problemas };
+  const lacunas = await analisarLacunas(sql).catch(() => []);
+  return { ...r, gtins_inativos, lacunas, robo: { modo: config.modo, pausado: config.pausado, criadasHoje: robo_hoje, limiteDia: config.limiteAutoPorDia, intervaloMinutos: config.intervaloMinutos, ultimaCriacao: ultima ? new Date(ultima).toISOString() : null }, proximas, problemas };
 }
 
 export async function detalharSolicitacao(sql, id) {

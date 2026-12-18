@@ -447,6 +447,18 @@ try {
     const antes = escritas.length; await registrarNaPlanilha(sql, p1.id, { ler: leitor, escrever: escritor, ativa: true }); assert.equal(escritas.length, antes);
     assert.deepEqual(await registrarNaPlanilha(sql, p1.id, { ler: leitor, escrever: escritor, ativa: false }), { aplica: false, completo: true });
     ok('planilha: nome já digitado recebe só status e código; produto novo vai para a primeira linha vazia; repetir não duplica; desligada não faz nada');
+    // 9) lacunas: planilha que ficou pendente é detectada e refeita pela rotina, sem duplicar (Google SIMULADO, sem mexer na marca real "planilha_desde")
+    const { analisarLacunas, repararLacunas } = await import('../api/_lib/lacunas.js');
+    await sql`DELETE FROM planilha_linhas WHERE codigo LIKE '40099%'`;
+    await sql`UPDATE solicitacoes SET planilha_em = NULL, status = 'concluida', na_fila_em = now() WHERE id = ${p1.id}`;
+    const opLac = { origens: ['teste'], planilha: true, gs1: false, desde: new Date(Date.now() - 3600000).toISOString() };
+    const lp = (await analisarLacunas(sql, opLac)).find((l) => l.id === 'planilha');
+    assert.ok(lp && lp.itens.some((i) => i.solicitacao === p1.id), 'a planilha pendente deveria aparecer como lacuna');
+    const regLacuna = (s, id) => registrarNaPlanilha(s, id, { ler: leitor, escrever: escritor, ativa: true });
+    for (let k = 0; k < 5; k++) await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: true });
+    assert.ok(!(await analisarLacunas(sql, opLac)).some((l) => l.id === 'planilha' && l.itens.some((i) => i.solicitacao === p1.id)), 'depois da rotina a lacuna some');
+    assert.deepEqual(await repararLacunas(sql, { ...opLac, registrar: regLacuna, ativa: false }), { planilha: 0 });
+    ok('lacunas: detecta planilha pendente, a rotina refaz sozinha e a lacuna some; desligada não faz nada');
     delete process.env.GS1_ATIVO;
     await assert.rejects(() => criarGtinsEmMassa(sql, usuario, [{ codigo: '4009930' }], { criar: criaOk }), /desligada/);
     ok('GTIN: sem GS1_ATIVO nada é criado');
